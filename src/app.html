@@ -171,8 +171,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 #zoom { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 4px; z-index: 3; }
 #seasonBadge { position: fixed; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 2; display: flex; align-items: center; gap: 7px; padding: 4px 10px 4px 6px; border-radius: 999px; background: var(--panel); font-size: 12px; text-transform: capitalize; pointer-events: auto; }
 #seasonBadge[hidden] { display: none; }
+@media (min-width: 761px) { body:has(#panel:not(.min)) #seasonBadge { left: calc(max(16px, env(safe-area-inset-left, 0px)) + 370px); } } /* beside the open panel, not over its last lines */
 @media (max-width: 760px) { #seasonBadge { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } } /* above the Top species card */
 #seasonBadge #sbDay { color: var(--ink-dim); text-transform: none; }
+@media (min-width: 761px) { body.drawer-open #zoom { right: calc(max(16px, env(safe-area-inset-right, 0px)) + min(480px, 100vw - 32px) + 40px); } } /* beside the drawer (480px plus its padding), not under it */
 #zoom button.ctl { background: var(--panel); min-width: 34px; font-variant-numeric: tabular-nums; }
 #world.grabbing { cursor: grabbing; }
 @media (max-width: 760px) { #zoom { right: auto; left: max(16px, env(safe-area-inset-left, 0px)); bottom: auto; top: calc(160px + env(safe-area-inset-top, 0px)); } /* clear of the Top species card and the main controls */ }
@@ -603,6 +605,7 @@ let mouse = { x: -1, y: -1, inside: false };
 let reseedTimer = 0;
 let grid = null, gcols = 0, grows = 0;
 let walled = false;
+let dishId = ''; // a new one for each new dish, kept through saves, so autosaves of different dishes can be told apart
 
 const PART_BANDS = [{ max: 6, label: '6 or fewer' }, { max: 10, label: '7–10' }, { max: 15, label: '11–15' }, { max: Infinity, label: '16+' }];
 function newStats() { return { young: Array.from({ length: 12 }, () => [0, 0]), births: 0, eaten: 0, starved: 0, poison: 0, old: 0, smited: 0, delivered: 0, shared: 0, deathAge: 0, deathN: 0, plantDeaths: 0, plantOld: 0, animalDeaths: 0, animalOld: 0, outbreaks: 0, migrations: 0, tactics: Object.fromEntries(TACTICS.map(t => [t.key, 0])) }; }
@@ -975,6 +978,9 @@ class Creature {
     if (this.manyJobs) { this.baseUpkeep *= 0.85; this.maxEnergy *= 1.15; }
     // a complex body (16+ parts) pays 1.5% more upkeep for every part past 16
     this.baseUpkeep *= 1 + 0.015 * Math.max(0, this.parts - 16);
+    // cyan lines run cheaper than other lines, so a big body that is nearly all cyan used to cost nothing
+    // (or less than nothing) to run and could never starve: every part now costs at least a little
+    this.baseUpkeep = Math.max(this.baseUpkeep, 0.012 * this.parts);
     // warm-blooded bodies cost more to run (more still in the cold) but keep going when it's cold
     this.warmCost = 0.8 + 0.4 * tr.warm;
     this.ws = this.local.map(() => ({ x1: 0, y1: 0, x2: 0, y2: 0, type: 0, organ: 0 }));
@@ -1987,6 +1993,7 @@ function foodCap() { return Math.round(W * H / 2400 * Math.max(0.3, foodRate)); 
 
 const defaultCount = () => Math.round(clamp(W * H / 14000, 30, 110));
 function reset(n = defaultCount()) {
+  dishId = Math.random().toString(36).slice(2, 10);
   creatures = []; corpses = []; food = []; particles = []; samples = [];
   events = []; hazards = []; eggs = []; nextEventT = 0; env.snap = env.bloom = 0; happenings = []; rebound = { until: 0, start: -999 }; areas = []; zoneLog = []; deadSince = []; deadTries = []; alarms = []; grazerShare = 0.3; hiveShare = 0; sweepT = {};
   speciesDB = new Map(); openSpecies = null;
@@ -2519,15 +2526,21 @@ function startDish(mode, n, coverAmount = coverLevel, rockAmount = rockLevel, ve
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   const nw = window.innerWidth, nh = window.innerHeight;
-  if (W && H && (nw !== W || nh !== H)) for (const c of [...rocks, ...cover, ...vents]) { c.x *= nw / W; c.y *= nh / H; }
+  // Everything with a place in the dish stretches with the window. (Creatures and food used to wrap round
+  // instead, so after a resize they were no longer where the rocks, weeds and vents had moved to.)
+  if (W && H && (nw !== W || nh !== H)) {
+    const sx = nw / W, sy = nh / H, seen = new Set();
+    const move = o => { if (!o || typeof o !== 'object' || seen.has(o)) return; seen.add(o); if (typeof o.x === 'number' && typeof o.y === 'number') { o.x *= sx; o.y *= sy; } };
+    for (const list of [rocks, cover, vents, creatures, corpses, food, eggs, hazards, globs]) for (const o of list) { move(o); for (const k of ['home', 'nest', 'lastFood', 'migrate']) move(o[k]); }
+    for (const r of [...rocks, ...cover]) r.r *= Math.sqrt(sx * sy);
+  }
   canvas.width = nw * dpr; canvas.height = nh * dpr;
   W = nw; H = nh;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#04070c'; ctx.fillRect(0, 0, W, H);
   if (cam.z === 1) { cam.x = W / 2; cam.y = H / 2; }
   clampCam();
-  for (const c of creatures) { c.x = c.x % W; c.y = c.y % H; }
-  for (const f of food) { f.x = f.x % W; f.y = f.y % H; }
+  for (const c of creatures) c.computeWorld();
   if (rockGrid) buildRocks();
   if (coverGrid) buildCover();
 }
@@ -2860,7 +2873,11 @@ function step(dt) {
   // dormant eggs hatch when it warms up (or after a long wait); anything with red that swims over one eats it
   for (const e of eggs) {
     e.t += dt;
-    if (e.t > 150 || (env.cold < 0.1 && e.t > 5)) { e.hatched = true; e.child.x = e.x; e.child.y = e.y; if (creatures.length < MAX_POP) birth(e.child, e.parents); }
+    // a full dish keeps the egg waiting (it used to be thrown away), up to five minutes
+    if (e.t > 150 || (env.cold < 0.1 && e.t > 5)) {
+      if (creatures.length < MAX_POP) { e.hatched = true; e.child.x = e.x; e.child.y = e.y; birth(e.child, e.parents); }
+      else if (e.t > 300) e.hatched = true;
+    }
   }
   eggs = eggs.filter(e => !e.hatched && !e.eaten);
   // food bits drift, slowing as they go and jostled by the water, slide along rock rather than sticking to it, and rot away in a minute or so
@@ -4393,7 +4410,7 @@ function updatePanel() {
   const organs = c.organs.map((n, o) => o && n ? `<span style="color:${ORGAN_COLOR[o]}">${n} ${ORGAN_NAME[o]}${times(c.organPow[o] / n)}</span>` : '').filter(Boolean).join(' · ');
   const html =
     `<div class="t"><span class="dot" style="background:hsl(${c.g.hue} 85% 60%)"></span>${c.species}</div>` +
-    `<div><span class="k">#${c.id} · gen</span> ${c.gen} · <span class="k">age</span> ${Math.floor(c.age)}/${Math.floor(c.lifespan)}s${c.frailty > 0.3 ? (c.scale < 1 ? ' · young, easy prey' : ' · old, easy prey') : ''}</div>` +
+    `<div><span class="k">#${c.id} · gen</span> ${c.gen} · <span class="k">age</span> ${Math.floor(c.age)}/${Math.floor(c.lifespan)}s${c.frailty > 0.3 ? (c.scale < c.maxScale ? ' · young, easy prey' : ' · old, easy prey') : ''}</div>` +
     `<div><span class="k">energy</span> ${Math.round(c.energy + c.fat)}/${Math.round(c.maxEnergy * c.scale)}${c.fat >= 1 ? ` (+${Math.round(c.fat)} fat)` : ''} · <span class="k">upkeep</span> ${(c.baseUpkeep * c.scale).toFixed(1)}/s</div>` +
     `<div><span class="k">brain</span> ${brainLevel(c.brain)}${c.brain ? ` (${c.brain.toFixed(1)})` : ''}${c.memory && c.memory.size ? ` · <span class="k">avoids</span> ${[...c.memory.keys()].join(', ')}` : ''}</div>` +
     `<div><span class="k">complexity</span> ${c.parts} parts · <span class="k">now</span> ${MOOD_TEXT[c.mood] || c.mood}${c.hidden && c.mood !== 'hiding' ? ' · in cover' : ''}${c.poison > 0 ? ' · poisoned' : ''}${c.host ? ` · riding a ${c.host.species}` : ''}${c.paras ? ` · carrying ${c.paras} parasite${c.paras > 1 ? 's' : ''}` : ''}${c.seed ? ' · carrying a seed' : ''}${c.paralysed > 0 ? ' · stunned' : ''}${c.sick > 0 ? ' · sick' : c.survivor ? ' · immune for life' : c.resist > 0.05 ? ` · ${Math.round(c.resist * 100)}% resistant to disease` : ''}${c.overheat > 0.1 ? ' · overheating' : ''}</div>` +
@@ -4489,7 +4506,7 @@ function lineChart(cv, times, series, fmt = fmtInt) {
   if (seasonMode) {
     g.fillStyle = 'rgba(96, 165, 250, 0.07)';
     for (let k = Math.floor(t0 / YEAR); k * YEAR < t1; k++) {
-      const a = Math.max(t0, (k + 7 / 12) * YEAR), b = Math.min(t1, (k + 11 / 12) * YEAR);
+      const a = Math.max(t0, (k + 0.625) * YEAR), b = Math.min(t1, (k + 0.875) * YEAR); // the same span the season badge calls winter
       if (b > a) g.fillRect(XT(a), T, XT(b) - XT(a), ph);
     }
   }
@@ -4575,13 +4592,13 @@ let spTraits = new Set(), spBrain = 0; // species filters: traits a species must
 
 function openDrawer(tab, name = null) {
   drawerTab = tab; openSpecies = name;
-  drawer.hidden = false;
+  drawer.hidden = false; document.body.classList.add('drawer-open');
   $('species').hidden = true;
   for (const b of drawer.querySelectorAll('[data-tab]')) b.setAttribute('aria-pressed', b.dataset.tab === tab);
   renderDrawer(true);
   drawerBody.parentElement.scrollTop = 0;
 }
-function closeDrawer() { drawer.hidden = true; $('species').hidden = false; chartTip.hidden = true; drawerView = ''; }
+function closeDrawer() { drawer.hidden = true; document.body.classList.remove('drawer-open'); $('species').hidden = false; chartTip.hidden = true; drawerView = ''; }
 function openSpeciesDetail(name) { openDrawer('species', name); }
 
 function renderDrawer(full) {
@@ -5338,7 +5355,8 @@ function act(sx, sy, shift) {
     return;
   }
   if (action === 'feed') {
-    c.scale = Math.min(1, c.scale + 0.2); c.energy = c.maxEnergy * c.scale; c.flash = 1;
+    // grows it a little, up to its own full size (a queen is bigger than 1, a worker smaller)
+    c.scale = Math.max(c.scale, Math.min(c.maxScale, c.scale + 0.2)); c.energy = c.maxEnergy * c.scale; c.flash = 1;
     toast(`Fed ${speciesName(c)} #${c.id}`);
   } else {
     c.die('smited');
@@ -5635,7 +5653,7 @@ function packState() {
       return [k, r.armsHap || hist !== r.hist ? { ...r, hist, armsHap: r.armsHap ? { $hap: happenings.indexOf(r.armsHap) } : r.armsHap } : r];
     })), happenings, hapId, stats, events, hazards, nextEventT, env: { ...env }, rebound, areas, zoneLog, deadSince, deadTries, alarms,
     grazerShare, hiveShare, sweepT, nextId, freshLife, freshNext, migrants, migrantT, meanSpAlive, histTimer, reseedTimer, zoneRules, zoneFoodAcc, vents, ventLevel, VENT_R,
-    rocks, cover, simTime, speed,
+    rocks, cover, simTime, speed, dishId,
   });
 }
 function restoreFull(d) {
@@ -5666,6 +5684,7 @@ function restoreFull(d) {
   }
   buildRocks(); buildCover();
   for (const c of creatures) c.computeWorld();
+  dishId = typeof st.dishId === 'string' ? st.dishId : Math.random().toString(36).slice(2, 10);
   if (typeof st.speed === 'number') { speed = st.speed; $('bSpeed').textContent = `Speed ${speed === 0.25 ? '¼' : speed === 0.5 ? '½' : speed}×`; }
 }
 
@@ -5711,8 +5730,13 @@ async function autoSave(why) {
     const blob = await gz(json);
     await idbDo('readwrite', async store => {
       const slots = (await reqP(store.get('index'))) || [];
-      const slot = slots.length < AUTO_KEEP ? slots.length : slots.reduce((a, b) => b.at < a.at ? b : a).slot;
-      const meta = { slot, at: Date.now(), simTime, alive: creatures.length, species: [...speciesDB.values()].filter(x => x.extinctAt === null).length, app: APP_VERSION, bytes: blob.size, ms: Math.round(ms) };
+      // Never overwrite the newest save of another dish: before, a fresh dish left running (or a few tab switches,
+      // which each save) filled all three slots within half an hour and the dish you might want back was gone.
+      const newest = new Map();
+      for (const x of slots) { const k = x.dish || 'old'; if (k !== dishId && (!newest.has(k) || x.at > newest.get(k).at)) newest.set(k, x); }
+      const keep = new Set([...newest.values()].map(x => x.slot)), free = slots.filter(x => !keep.has(x.slot));
+      const slot = slots.length < AUTO_KEEP ? slots.length : (free.length ? free : slots).reduce((a, b) => b.at < a.at ? b : a).slot;
+      const meta = { slot, dish: dishId, at: Date.now(), simTime, alive: creatures.length, species: [...speciesDB.values()].filter(x => x.extinctAt === null).length, app: APP_VERSION, bytes: blob.size, ms: Math.round(ms) };
       store.put(blob, 'slot' + slot);
       store.put([...slots.filter(x => x.slot !== slot), meta], 'index');
     });

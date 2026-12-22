@@ -147,6 +147,9 @@ const page_url = 'file://' + path.join(root, 'index.html');
   await page.setViewportSize({ width: 390, height: 800 });
   await page.reload();
   await page.waitForTimeout(3000);
+  // the reload offers to resume the dish autosaved above; a first-time visitor wouldn't see that card
+  if (await page.isVisible('#resumeNo')) await page.click('#resumeNo');
+  await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(root, 'docs/phone.png') });
 
   await browser.close();

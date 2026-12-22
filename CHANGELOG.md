@@ -2,6 +2,20 @@
 
 Every release stays playable. Pick one from the menu next to the title in the app, or open the file directly. The newest is always `index.html`.
 
+## Fixes after v15: review pass (2026-12-22)
+
+`index.html` only (not yet a release; `versions/v15.html` is unchanged). Found in a full read of the code, three 40-minute headless dishes with every tab open (no errors), and a click test of every button at desktop and phone sizes.
+
+- **Big all-cyan bodies could never starve.** Cyan lines are cheaper to run than other lines, so a large body that was nearly all cyan cost nothing, or less than nothing, to run. It happened in all 3 test dishes (about 1 creature in 300, mostly thick "robusta" grazers, down to -0.13 energy a second). Every part now costs at least 0.012 a second. Ordinary grazers are untouched.
+- **Autosave could wipe out the dish you wanted back.** Each autosave replaced the oldest of the three slots, and hiding the tab also saves. So a fresh dish left running for half an hour, or a few tab switches, replaced every save of the previous dish. Now the newest save of any other dish is never overwritten. Tested: after a new dish saved 4 times, the old dish's save was still there (before: gone).
+- **Resizing the window scrambled the dish.** Rocks, weeds and vents moved with the window, but creatures and food wrapped round instead, so they ended up in the wrong places (in tests, the left half went from 44% to 56% and 46% to 70% of the creatures, and some landed inside rocks). Everything now stretches together; rock and weed sizes too, as loading a dish already did.
+- **Feeding a queen shrank her** to normal size, and fed hive workers grew past worker size. Feeding now grows a creature only up to its own full size.
+- **Old hive workers and queens were described as "young, easy prey"** in the creature card. Fixed.
+- **Eggs laid for spring were thrown away** if the dish was full when they hatched. They now wait (up to five minutes).
+- **Winter shading on the graphs** started and ended a little off from the season badge's winter. They now match.
+- **The zoom buttons were hidden under the open drawer** on a computer, and the season badge covered the panel's last lines. Both now sit beside them.
+- The README phone screenshot no longer shows the resume card left by the screenshot script's own autosave.
+
 ## Fix after v15: safe dish loading (2026-11-13)
 
 `index.html` and `versions/v15.html` (re-snapshotted with the fix). In the older snapshots that had Load dish (v11 to v14.1), loading is switched off by a small script added at the end of each file, at the owner's request; they otherwise play as before. v1 and v8 never had loading.

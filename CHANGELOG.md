@@ -2,9 +2,9 @@
 
 Every release stays playable. Pick one from the menu next to the title in the app, or open the file directly. The newest is always `index.html`.
 
-## Fixes after v15: review pass (2026-12-22)
+## v15.1: Review fixes (2026-12-22)
 
-`index.html` only (not yet a release; `versions/v15.html` is unchanged). Found in a full read of the code, three 40-minute headless dishes with every tab open (no errors), and a click test of every button at desktop and phone sizes.
+`versions/v15.1.html` (also the current `index.html`). Bug fixes only; v15 stays in the menu. Found in a full read of the code, three 40-minute headless dishes with every tab open (no errors), and a click test of every button at desktop and phone sizes.
 
 - **Big all-cyan bodies could never starve.** Cyan lines are cheaper to run than other lines, so a large body that was nearly all cyan cost nothing, or less than nothing, to run. It happened in all 3 test dishes (about 1 creature in 300, mostly thick "robusta" grazers, down to -0.13 energy a second). Every part now costs at least 0.012 a second. Ordinary grazers are untouched.
 - **Autosave could wipe out the dish you wanted back.** Each autosave replaced the oldest of the three slots, and hiding the tab also saves. So a fresh dish left running for half an hour, or a few tab switches, replaced every save of the previous dish. Now the newest save of any other dish is never overwritten. Tested: after a new dish saved 4 times, the old dish's save was still there (before: gone).

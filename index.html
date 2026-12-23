@@ -182,6 +182,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 @media (max-width: 760px) { #seasonBadge { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } } /* above the Top species card */
 #seasonBadge #sbDay { color: var(--ink-dim); text-transform: none; }
 @media (min-width: 761px) { body.drawer-open #zoom { right: calc(max(16px, env(safe-area-inset-right, 0px)) + min(480px, 100vw - 32px) + 40px); } } /* beside the drawer (480px plus its padding), not under it */
+/* with the panel open too there isn't room for both between them: the season is in the panel already, and the zoom buttons stack */
+@media (min-width: 761px) and (max-width: 1200px) { body.drawer-open:has(#panel:not(.min)) #seasonBadge { display: none; } }
+@media (min-width: 761px) and (max-width: 1060px) { body.drawer-open:has(#panel:not(.min)) #zoom { flex-direction: column-reverse; } }
+@media (min-width: 761px) and (max-width: 950px) { body.drawer-open:has(#panel:not(.min)) #zoom { display: none; } }
 #zoom button.ctl { background: var(--panel); min-width: 34px; font-variant-numeric: tabular-nums; }
 #world.grabbing { cursor: grabbing; }
 @media (max-width: 760px) { #zoom { right: auto; left: max(16px, env(safe-area-inset-left, 0px)); bottom: auto; top: calc(160px + env(safe-area-inset-top, 0px)); } /* clear of the Top species card and the main controls */ }
@@ -2530,16 +2534,23 @@ function startDish(mode, n, coverAmount = coverLevel, rockAmount = rockLevel, ve
   }
 }
 
+// a body's lines are kept in dish coordinates, so they have to be carried along when it is moved
+function moveBody(k, dx, dy) { for (const w of k.ws) { w.x1 += dx; w.x2 += dx; w.y1 += dy; w.y2 += dy; } }
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const nw = window.innerWidth, nh = window.innerHeight;
+  let nw = window.innerWidth, nh = window.innerHeight;
+  // A hidden or minimised frame can report no size at all. Squeezing the dish into that would pile everything
+  // up at one point for good, so wait for a real size (or start with a stand-in one).
+  if (nw < 50 || nh < 50) { if (W && H) return; nw = 1000; nh = 700; }
   // Everything with a place in the dish stretches with the window. (Creatures and food used to wrap round
   // instead, so after a resize they were no longer where the rocks, weeds and vents had moved to.)
   if (W && H && (nw !== W || nh !== H)) {
     const sx = nw / W, sy = nh / H, seen = new Set();
     const move = o => { if (!o || typeof o !== 'object' || seen.has(o)) return; seen.add(o); if (typeof o.x === 'number' && typeof o.y === 'number') { o.x *= sx; o.y *= sy; } };
     for (const list of [rocks, cover, vents, creatures, corpses, food, eggs, hazards, globs]) for (const o of list) { move(o); for (const k of ['home', 'nest', 'lastFood', 'migrate']) move(o[k]); }
+    for (const k of corpses) moveBody(k, k.x - k.x / sx, k.y - k.y / sy);
     for (const r of [...rocks, ...cover]) r.r *= Math.sqrt(sx * sy);
+    VENT_R = clamp(Math.min(nw, nh) * 0.14, 60, 120);
   }
   canvas.width = nw * dpr; canvas.height = nh * dpr;
   W = nw; H = nh;
@@ -5684,11 +5695,16 @@ function restoreFull(d) {
   // a different window size: stretch everything that has a place in the dish
   const sx = W / d.W, sy = H / d.H;
   if (Math.abs(sx - 1) > 0.001 || Math.abs(sy - 1) > 0.001) {
-    const seen = new Set();
+    const seen = new Set(), was = corpses.map(k => [k.x, k.y]);
     const move = o => { if (!o || typeof o !== 'object' || seen.has(o)) return; seen.add(o); if (typeof o.x === 'number' && typeof o.y === 'number') { o.x = ((o.x * sx) + W) % W; o.y = ((o.y * sy) + H) % H; } };
     for (const list of [creatures, corpses, food, eggs, hazards, vents, rocks, cover, globs]) for (const o of list) { move(o); for (const k of ['home', 'nest', 'cache', 'goal', 'child']) move(o[k]); }
+    corpses.forEach((k, i) => moveBody(k, k.x - was[i][0], k.y - was[i][1]));
     for (const r of [...rocks, ...cover]) r.r *= Math.sqrt(sx * sy);
+    VENT_R = clamp(Math.min(W, H) * 0.14, 60, 120);
   }
+  // parts of the dish nothing has lived in yet are gaps in these lists, and a save turns gaps into nulls, which
+  // would count as "emptied out". Only a part that has been lived in has a number of tries.
+  deadSince.forEach((_, k) => { if (deadTries[k] == null) delete deadSince[k]; });
   buildRocks(); buildCover();
   for (const c of creatures) c.computeWorld();
   dishId = typeof st.dishId === 'string' ? st.dishId : Math.random().toString(36).slice(2, 10);

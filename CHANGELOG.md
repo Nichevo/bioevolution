@@ -2,17 +2,18 @@
 
 Every release stays playable. Pick one from the menu next to the title in the app, or open the file directly. The newest is always `index.html`.
 
-## After v15.1: second review and a new look (2026-12-23)
+## v15.2: A new look and more review fixes (2026-12-23)
 
-In the current `index.html`, but not a numbered release yet: the menu still says v15.1, and `versions/v15.1.html` is unchanged.
+`versions/v15.2.html` (also the current `index.html`). Apart from the fixes below, a dish plays out as it did in v15.1: the same dish with the same random numbers was identical after 4 minutes. v15.1 stays in the menu with the old look.
 
-Bugs, each reproduced on v15.1 before it was fixed:
+Bugs, each reproduced on v15.1 before it was fixed. The first and the fourth came in with v15.1 itself:
 
-- **Dead bodies were left behind when the window changed size.** v15.1's own resize fix missed them: after going from 1400 to 1000 pixels wide, a typical body was drawn 200 to 300 pixels from where it really lay. They now move with everything else, also when a saved dish is loaded into a different window size.
+- **Dead bodies were left behind when the window changed size.** v15.1's own resize fix moved each body but not the lines it is drawn with, so after going from 1400 to 1000 pixels wide a typical body was drawn 190 to 310 pixels from where it really lay (three dishes). They now move with everything else, also when a saved dish is loaded into a different window size.
 - **A dish opened in a hidden frame stayed empty for good.** A page embedded somewhere that isn't showing yet has no size, so the first creatures had no position. The dish now starts at a stand-in size and stretches to fit once it is shown.
 - **Loading a saved dish mistook parts nothing had lived in yet for parts that had died out**, so new life could be sent to them too early.
-- **On windows about 760 to 1200 pixels wide** the season badge and the zoom buttons overlapped when the drawer and the panel were both open. The badge now steps aside (the season is in the panel), and the zoom buttons stack, or hide below 950 pixels, where there is no room (scrolling still zooms).
+- **On windows about 930 to 1170 pixels wide** the season badge and the zoom buttons overlapped when the drawer and the panel were both open, because v15.1 moved both towards the middle. On narrower ones the zoom buttons were on top of the panel. The badge now steps aside up to 1200 pixels (the season is in the panel), and the zoom buttons stack, or hide up to 970 pixels, where there is no room (scrolling still zooms).
 - **The last two columns of the gene table were off the edge of the drawer.** All seven now fit.
+- **The info card you get by hovering could cover the controls.** It grew as wide as its longest line, up to 778 pixels, and lay over the controls for 10 of 198 creatures in a test dish. Long lines now wrap at 440 pixels, and in the same dish it covered them for none.
 - A vent's warm patch now changes size with the window, as it does in a new dish.
 
 The look:
@@ -21,15 +22,15 @@ The look:
 - **Deep water** instead of flat black, **weeds** as soft clumps with fronds, **rocks** as stones lit from one side with a shadow, and **bubbles** drifting from the vents.
 - **Zoomed in**, rocks and weeds are painted again at a finer grain so they stay sharp, creatures get a soft glow, and whatever is outside the view isn't drawn.
 - Weeds are more see-through than before, so creatures hiding in them are easier for you to spot. What hunters can see hasn't changed.
-- Cost: with 420 creatures on a test machine with no graphics card, a frame takes 17.3 ms to draw against 15.6 ms before (18.3 against 15.9 ms zoomed in 3x). A dish plays out exactly as it did in v15.1: the same dish with the same random numbers was identical after 4 minutes.
+- Cost: with 420 creatures on a test machine with no graphics card, a frame takes 17.3 ms to draw against 15.6 ms before (18.3 against 15.9 ms zoomed in 3x).
 
 Known and left alone:
 
-- **The dish can go past its limit of 420 creatures**, up to 551 in tests, because the limit is checked once a step and many can be born in the same step. Counting birth by birth holds it to about 425, but in four 10-minute dishes it also cut grazers from 60-71% of the dish to 39-46%, so it waits for the planned balance work.
+- **The dish can go past its limit of 420 creatures**, up to 551 in tests, because the limit is checked once a step and many can be born in the same step. Counting birth by birth holds it to about 425, but in four 10-minute dishes it also cut grazers from 60-71% of the dish to 39-46% (four 6-minute dishes of another kind were mixed), so it waits for the planned balance work.
 
 ## v15.1: Review fixes (2026-12-22)
 
-`versions/v15.1.html` (also the current `index.html`). Bug fixes only; v15 stays in the menu. Found in a full read of the code, three 40-minute headless dishes with every tab open (no errors), and a click test of every button at desktop and phone sizes.
+`versions/v15.1.html`. Bug fixes only; v15 stays in the menu. Found in a full read of the code, three 40-minute headless dishes with every tab open (no errors), and a click test of every button at desktop and phone sizes.
 
 - **Some thick, all-cyan bodies cost nothing to run.** Cyan lines are cheaper to run than other lines, so a body that was nearly all thick cyan cost nothing, or less than nothing, and gained energy just by being there. It happened in all 3 test dishes (about 1 creature in 500, mostly "robusta" grazers, down to -0.13 energy a second). Every part now costs at least 0.012 a second. Ordinary grazers are untouched.
 - **Autosave could wipe out the dish you wanted back.** Each autosave replaced the oldest of the three slots, and hiding the tab also saves. So a fresh dish left running for half an hour, or a few tab switches, replaced every save of the previous dish. Now the newest save of any other dish is never overwritten. Tested: after a new dish saved 4 times, the old dish's save was still there (before: gone).

@@ -30,23 +30,21 @@ const page_url = 'file://' + path.join(root, 'index.html');
 
   // Find creatures by their bright, saturated colours (food bits are pale and rocks are grey, so neither counts),
   // much brighter than what is 14px away on most sides (a vent's glow is bright and saturated too, but smooth).
-  // Returns the creature pixel nearest the middle, and the middle of the busiest 200px patch.
+  // Returns one pixel for each creature, nearest the middle first, and the middle of the busiest 200px patch.
   const findLife = () => page.evaluate(() => {
     const canvas = document.getElementById('world');
     const ctx = canvas.getContext('2d');
     const { width, height } = canvas.getBoundingClientRect();
     const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
     const sx = canvas.width / width;
-    let best = null, bd = Infinity;
-    const cells = new Map();
+    const found = [], cells = new Map();
     for (let y = 100; y < height - 100; y += 4) for (let x = 400; x < width - 300; x += 4) {
       const i = ((y * sx | 0) * canvas.width + (x * sx | 0)) * 4;
       const r = d[i], g = d[i + 1], b = d[i + 2];
       if (r + g + b < 300 || Math.max(r, g, b) - Math.min(r, g, b) < 90) continue;
       const darker = (dx, dy) => { const j = (((y + dy) * sx | 0) * canvas.width + ((x + dx) * sx | 0)) * 4; return d[j] + d[j + 1] + d[j + 2] < r + g + b - 150; };
       if (darker(-14, 0) + darker(14, 0) + darker(0, -14) + darker(0, 14) < 3) continue;
-      const dist = Math.hypot(x - width / 2, y - height / 2);
-      if (dist < bd) { bd = dist; best = { x, y }; }
+      found.push({ x, y, dist: Math.hypot(x - width / 2, y - height / 2) });
       const k = Math.floor(x / 50) + ',' + Math.floor(y / 50);
       cells.set(k, (cells.get(k) || 0) + 1);
     }
@@ -56,12 +54,20 @@ const page_url = 'file://' + path.join(root, 'index.html');
       for (let j = -2; j < 2; j++) for (let k = -2; k < 2; k++) n += cells.get((cx + k) + ',' + (cy + j)) || 0;
       if (n > bn) { bn = n; busy = { x: cx * 50, y: cy * 50 }; }
     }
-    return { best, busy };
+    const near = [];
+    for (const f of found.sort((a, b) => a.dist - b.dist)) if (near.length < 20 && near.every(n => Math.hypot(n.x - f.x, n.y - f.y) > 40)) near.push(f);
+    return { near, busy };
   });
-  // hover the creature nearest the middle so the inspector card shows
-  const { best: spot } = await findLife();
-  if (spot) await page.mouse.move(spot.x, spot.y);
-  await page.waitForTimeout(400);
+  // hover the creature nearest the middle whose inspector card stays clear of the panels
+  const { near } = await findLife();
+  for (const spot of near) {
+    await page.mouse.move(spot.x, spot.y);
+    await page.waitForTimeout(400);
+    if (await page.evaluate(() => {
+      const box = id => document.getElementById(id).getBoundingClientRect(), card = box('inspect');
+      return card.width > 0 && ['panel', 'species'].map(box).every(b => card.left > b.right || card.right < b.left || card.top > b.bottom || card.bottom < b.top);
+    })) break;
+  }
   await page.screenshot({ path: path.join(root, 'docs/screenshot.png') });
 
   // close-up of the creatures without the panels
@@ -74,7 +80,8 @@ const page_url = 'file://' + path.join(root, 'index.html');
   await page.mouse.wheel(0, -700); // zoom in about 3x on the busiest part of the dish
   await page.waitForTimeout(600);
   const cx = Math.min(Math.max(at.x - 250, 0), 900), cy = Math.min(Math.max(at.y - 200, 0), 450);
-  await page.screenshot({ path: path.join(root, 'docs/closeup.png'), clip: { x: cx, y: cy, width: 500, height: 400 } });
+  // the pointer may be on a creature, whose card would cover the others
+  await page.screenshot({ path: path.join(root, 'docs/closeup.png'), clip: { x: cx, y: cy, width: 500, height: 400 }, style: '#inspect { visibility: hidden; }' });
   await page.click('#zReset');
 
   // graphs drawer and a species page

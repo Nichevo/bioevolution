@@ -169,9 +169,9 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 #inspect {
   position: fixed; pointer-events: none; z-index: 5;
   background: var(--panel); border: 1px solid var(--panel-line); border-radius: 8px;
-  padding: 8px 10px; min-width: 190px; font-variant-numeric: tabular-nums; line-height: 1.55;
+  padding: 8px 10px; min-width: 190px; max-width: min(440px, calc(100vw - 38px)); font-variant-numeric: tabular-nums; line-height: 1.55;
 }
-#inspect.pinned { pointer-events: auto; max-width: min(340px, calc(100vw - 16px)); }
+#inspect.pinned { pointer-events: auto; max-width: min(340px, calc(100vw - 38px)); }
 #inspect #inspBar { margin-top: 6px; gap: 6px; }
 #inspect .t { font-family: var(--font-display); font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 6px; }
 #inspect .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
@@ -186,7 +186,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 /* with the panel open too there isn't room for both between them: the season is in the panel already, and the zoom buttons stack */
 @media (min-width: 761px) and (max-width: 1200px) { body.drawer-open:has(#panel:not(.min)) #seasonBadge { display: none; } }
 @media (min-width: 761px) and (max-width: 1060px) { body.drawer-open:has(#panel:not(.min)) #zoom { flex-direction: column-reverse; } }
-@media (min-width: 761px) and (max-width: 950px) { body.drawer-open:has(#panel:not(.min)) #zoom { display: none; } }
+@media (min-width: 761px) and (max-width: 970px) { body.drawer-open:has(#panel:not(.min)) #zoom { display: none; } }
 #zoom button.ctl { background: var(--panel); min-width: 34px; font-variant-numeric: tabular-nums; }
 #world.grabbing { cursor: grabbing; }
 @media (max-width: 760px) { #zoom { right: auto; left: max(16px, env(safe-area-inset-left, 0px)); bottom: auto; top: calc(160px + env(safe-area-inset-top, 0px)); } /* clear of the Top species card and the main controls */ }
@@ -514,7 +514,7 @@ select { font: inherit; color: var(--ink); background: var(--panel-solid); borde
 'use strict';
 
 // Which release this file is. versions/list.js lists every release, newest first.
-const APP_VERSION = 'v15.1';
+const APP_VERSION = 'v15.2';
 
 // ---------- constants ----------
 const TYPE = { GREEN: 0, RED: 1, BLUE: 2, YELLOW: 3, CYAN: 4, PURPLE: 5, WHITE: 6 };

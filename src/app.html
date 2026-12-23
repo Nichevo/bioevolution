@@ -106,6 +106,7 @@ details.balance .ctl { margin-top: 8px; justify-self: start; }
 .gtable th .link { font-size: 11px; }
 .gtable td i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
 .gtable small { color: var(--ink-dim); }
+#nTable th small, #nTable .link { white-space: normal; } /* so all seven columns fit in the drawer */
 .gtable small.up { color: var(--green); } .gtable small.down { color: var(--red); }
 .gspark { width: 40px; height: 12px; vertical-align: middle; margin-right: 4px; }
 .lgrid { display: grid; gap: 2px; margin-top: 10px; font-size: 10px; align-items: center; }
@@ -175,6 +176,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 @media (max-width: 760px) { #seasonBadge { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } } /* above the Top species card */
 #seasonBadge #sbDay { color: var(--ink-dim); text-transform: none; }
 @media (min-width: 761px) { body.drawer-open #zoom { right: calc(max(16px, env(safe-area-inset-right, 0px)) + min(480px, 100vw - 32px) + 40px); } } /* beside the drawer (480px plus its padding), not under it */
+/* with the panel open too there isn't room for both between them: the season is in the panel already, and the zoom buttons stack */
+@media (min-width: 761px) and (max-width: 1200px) { body.drawer-open:has(#panel:not(.min)) #seasonBadge { display: none; } }
+@media (min-width: 761px) and (max-width: 1060px) { body.drawer-open:has(#panel:not(.min)) #zoom { flex-direction: column-reverse; } }
+@media (min-width: 761px) and (max-width: 950px) { body.drawer-open:has(#panel:not(.min)) #zoom { display: none; } }
 #zoom button.ctl { background: var(--panel); min-width: 34px; font-variant-numeric: tabular-nums; }
 #world.grabbing { cursor: grabbing; }
 @media (max-width: 760px) { #zoom { right: auto; left: max(16px, env(safe-area-inset-left, 0px)); bottom: auto; top: calc(160px + env(safe-area-inset-top, 0px)); } /* clear of the Top species card and the main controls */ }
@@ -1750,11 +1755,25 @@ class Creature {
     }
   }
 
-  draw(ox, oy) {
-    // camouflage and hibernation both make a creature hard to make out
-    const sa = spotAlpha(this), fade = (1 - 0.55 * this.tr.camo * (this.tr.camo > 0.5 ? 1 : 0)) * (this.torpid ? 0.5 : 1) * sa;
+  // camouflage and hibernation both make a creature hard to make out, and a hungry one is dimmer
+  fade() { return (1 - 0.55 * this.tr.camo * (this.tr.camo > 0.5 ? 1 : 0)) * (this.torpid ? 0.5 : 1) * spotAlpha(this); }
+  lit() { return clamp(0.35 + this.fullness * 0.65, 0.35, 1) * this.fade(); }
+  // up close, a soft glow in its own colour lifts it off the dark water (across the whole dish it is too small to see, and slow)
+  drawGlow(ctx, ox, oy) {
+    const base = 1.6 + this.scale * 0.8;
+    ctx.globalAlpha = this.lit() * 0.07;
+    ctx.strokeStyle = viewMode === 'roles' ? roleColor(this) : `hsl(${this.g.hue} 85% 65%)`;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const w of this.ws) { ctx.moveTo(w.x1 + ox, w.y1 + oy); ctx.lineTo(w.x2 + ox, w.y2 + oy); }
+    for (const f of [4, 3.1, 2.3, 1.6]) { ctx.lineWidth = base * f + 1; ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  }
+  // drawn on the canvas it is given: straight onto the dish, or onto the layer that keeps the trails
+  draw(ctx, ox, oy) {
+    const sa = spotAlpha(this), fade = this.fade();
     const rc = viewMode === 'roles' ? roleColor(this) : null; // "ways of life" view: one colour for the creature's role
-    ctx.globalAlpha = clamp(0.35 + this.fullness * 0.65, 0.35, 1) * fade;
+    ctx.globalAlpha = this.lit();
     const base = 1.6 + this.scale * 0.8;
     ctx.lineCap = 'round';
     // one path per colour and thickness: each arm repeats the same segments, so this cuts the strokes several-fold
@@ -2010,7 +2029,7 @@ function reset(n = defaultCount()) {
 
 // ---------- weed beds ----------
 // Patches made of overlapping circles. A grid of 8px cells answers "is this point in cover?" quickly.
-let cover = [], coverLevel = 1, coverGrid = null, coverCols = 0, coverImg = null;
+let cover = [], coverLevel = 1, coverGrid = null, coverCols = 0;
 const COVER_CELL = 8;
 function makeCover(level) {
   coverLevel = level;
@@ -2035,21 +2054,80 @@ function makeCover(level) {
 function buildCover() {
   coverCols = Math.ceil(W / COVER_CELL);
   coverGrid = paintGrid(cover);
-  // paint once: soft clumps with a few fronds, drawn over the creatures so whoever hides looks dim
-  coverImg = document.createElement('canvas');
-  coverImg.width = Math.max(1, W * dpr); coverImg.height = Math.max(1, H * dpr);
-  const g = coverImg.getContext('2d');
-  g.scale(dpr, dpr);
-  g.fillStyle = 'rgba(30, 84, 58, 0.5)';
-  for (const c of cover) for (const [ox, oy] of walled ? [[0, 0]] : [[0, 0], [W, 0], [-W, 0], [0, H], [0, -H]]) { g.beginPath(); g.arc(c.x + ox, c.y + oy, c.r, 0, Math.PI * 2); g.fill(); }
-  g.strokeStyle = 'rgba(74, 160, 110, 0.35)';
-  g.lineWidth = 1.2; g.lineCap = 'round';
-  for (const c of cover) {
-    for (let i = 0; i < c.r / 3; i++) {
-      const a = rand(Math.PI * 2), d = rand(c.r * 0.8), x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d, len = rand(6, 14), b = rand(Math.PI * 2);
-      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(b) * len * 0.6 + 3, y + Math.sin(b) * len * 0.6, x + Math.cos(b) * len, y + Math.sin(b) * len); g.stroke();
+  scenery = {}; // repainted when next drawn
+}
+// The water and the scenery are painted once and stamped every frame.
+function artCanvas(scale) {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(W * scale)); c.height = Math.max(1, Math.round(H * scale));
+  return c;
+}
+// Scenery has its own random numbers, the same for each rock or clump every time, so a repaint looks the same.
+function paintRand(n) {
+  let a = Math.imul(n + 1, 0x9E3779B1) | 0;
+  return (lo, hi) => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return lo + ((t ^ (t >>> 14)) >>> 0) / 4294967296 * (hi - lo); };
+}
+const wrapCopies = () => walled ? [[0, 0]] : [[0, 0], [W, 0], [-W, 0], [0, H], [0, -H]];
+// one fill for all the circles together, so overlaps don't show
+function fillUnion(g, circles, grow, dx = 0, dy = 0) {
+  g.beginPath();
+  for (const c of circles) for (const [ox, oy] of wrapCopies()) { const x = c.x + ox + dx, y = c.y + oy + dy, r = Math.max(1, grow(c.r)); g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2); }
+  g.fill();
+}
+// clumps with soft edges and tufts of fronds, drawn over the creatures so whoever hides looks dim
+function paintCover(g) {
+  g.fillStyle = 'rgba(22, 74, 54, 0.17)';
+  for (const f of [1, 0.95, 0.89, 0.82]) fillUnion(g, cover, r => r * f);
+  g.fillStyle = 'rgba(34, 98, 62, 0.2)';
+  fillUnion(g, cover, r => r * 0.6);
+  g.lineCap = 'round';
+  cover.forEach((k, i) => {
+    const rnd = paintRand(i);
+    for (let t = 0; t < k.r / 5; t++) {
+      const a = rnd(0, Math.PI * 2), d = Math.sqrt(rnd(0, 1)) * k.r * 0.8, x = k.x + Math.cos(a) * d, y = k.y + Math.sin(a) * d;
+      const lean = rnd(0, Math.PI * 2), bright = rnd(0, 1);
+      g.strokeStyle = `rgba(${60 + bright * 50}, ${135 + bright * 60}, ${95 + bright * 25}, ${0.28 + bright * 0.2})`;
+      g.lineWidth = rnd(0.8, 1.6);
+      g.beginPath();
+      for (let b = 0; b < 4; b++) {
+        const h = lean + (b - 1.5) * 0.45 + rnd(-0.15, 0.15), len = rnd(8, 17), bend = h + rnd(-0.7, 0.7);
+        g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(h) * len * 0.6, y + Math.sin(h) * len * 0.6, x + Math.cos(bend) * len, y + Math.sin(bend) * len);
+      }
+      g.stroke();
     }
+  });
+}
+// Weeds and rocks go on one picture, so there is only one to stamp each frame. The first time you zoom in, a second
+// one is painted at a finer grain (up to about 12 million pixels) so they stay sharp up close.
+let scenery = {};
+function sceneryImage() {
+  const fine = Math.min(dpr * 3, Math.sqrt(12e6 / (W * H)));
+  if (cam.z > 1.3 && fine > dpr * 1.15) return scenery.fine || (scenery.fine = paintScenery(fine));
+  return scenery.whole || (scenery.whole = paintScenery(dpr));
+}
+function paintScenery(scale) {
+  const c = artCanvas(scale), g = c.getContext('2d');
+  g.scale(scale, scale);
+  if (cover.length) paintCover(g);
+  if (rocks.length) paintRocks(g);
+  return c;
+}
+// deep water: a little lighter in the middle, with slow drifts of colour and a fine grain that hides banding
+let waterImg = null, waterT = 0;
+function paintWater() {
+  const c = artCanvas(0.5), g = c.getContext('2d'), w = c.width, h = c.height, img = g.createImageData(w, h), d = img.data, rnd = paintRand(7);
+  const waves = Array.from({ length: 6 }, () => [rnd(-9, 9) / w, rnd(-9, 9) / h, rnd(0, 6.3)]);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+    let n = 0;
+    for (const [a, b, p] of waves) n += Math.sin(x * a * 2 + y * b * 2 + p);
+    const u = x / w - 0.5, v = y / h - 0.5, k = clamp(1 - (u * u + v * v) * 1.9, 0, 1) + n * 0.05, grain = rnd(-0.8, 0.8);
+    d[i] = 3 + 4 * k + grain; d[i + 1] = 6 + 14 * k + grain; d[i + 2] = 11 + 20 * k + grain; d[i + 3] = 255;
   }
+  g.putImageData(img, 0, 0);
+  // worked out at half size, then blown up once so that stamping it each frame is a plain copy
+  const full = artCanvas(dpr);
+  full.getContext('2d').drawImage(c, 0, 0, full.width, full.height);
+  return full;
 }
 function inCover(x, y) {
   if (!coverGrid || !cover.length) return false;
@@ -2068,7 +2146,7 @@ function nearestCover(x, y, range) {
 // ---------- rocks ----------
 // Solid outcrops made of overlapping boulders. Nothing swims through them: a creature that hits one slides along it.
 // level: 0 none, 1 scattered outcrops, 2 walled pond, 3 walled pond with ridges that make corridors
-let rocks = [], rockLevel = 3, rockGrid = null, rockImg = null, rockBuckets = [], rbCols = 0, rbRows = 0;
+let rocks = [], rockLevel = 3, rockGrid = null, rockBuckets = [], rbCols = 0, rbRows = 0;
 const ROCK_BUCKET = 40;
 function makeRocks(level) {
   rockLevel = level;
@@ -2127,17 +2205,32 @@ function buildRocks() {
     }
   }
   rockGrid = paintGrid(rocks);
-  rockImg = document.createElement('canvas');
-  rockImg.width = Math.max(1, W * dpr); rockImg.height = Math.max(1, H * dpr);
-  const g = rockImg.getContext('2d');
-  g.scale(dpr, dpr);
-  const all = (fn) => { for (const c of rocks) for (const [ox, oy] of walled ? [[0, 0]] : [[0, 0], [W, 0], [-W, 0], [0, H], [0, -H]]) fn(c.x + ox, c.y + oy, c.r); };
-  // dark rim, stone, then a soft highlight on the upper left so the boulders look round
-  g.fillStyle = '#15191f'; all((x, y, r) => { g.beginPath(); g.arc(x, y, r + 1.5, 0, Math.PI * 2); g.fill(); });
-  g.fillStyle = '#3b424c'; all((x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); });
-  g.fillStyle = 'rgba(148, 160, 176, 0.16)'; all((x, y, r) => { g.beginPath(); g.arc(x - r * 0.25, y - r * 0.3, r * 0.6, 0, Math.PI * 2); g.fill(); });
-  g.fillStyle = 'rgba(10, 12, 16, 0.35)';
-  all((x, y, r) => { for (let i = 0; i < r / 6; i++) { const a = rand(Math.PI * 2), d = rand(r * 0.8); g.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, 1.5, 1.5); } });
+  scenery = {}; // repainted when next drawn
+}
+function paintRocks(g) {
+  // a soft shadow on the pond floor, a dark edge round each outcrop, then the stones, lit from the upper left
+  g.fillStyle = 'rgba(0, 0, 0, 0.16)';
+  for (const e of [7, 4.5, 2]) fillUnion(g, rocks, r => r + e, 3, 4);
+  g.fillStyle = '#12161c'; fillUnion(g, rocks, r => r + 1.5);
+  rocks.forEach((k, i) => {
+    const rnd = paintRand(i), n = 9, tone = rnd(-7, 7), turn = rnd(0, 6.3), pts = [];
+    for (let j = 0; j < n; j++) { const a = turn + j / n * Math.PI * 2, r = k.r * rnd(0.92, 1.06); pts.push([Math.cos(a) * r, Math.sin(a) * r]); }
+    const specks = Array.from({ length: Math.ceil(k.r / 5) }, () => [rnd(0, 6.3), rnd(0, 0.8) * k.r, rnd(0.6, 1.5), rnd(0, 1) < 0.6]);
+    for (const [ox, oy] of wrapCopies()) {
+      const x = k.x + ox, y = k.y + oy;
+      if (x < -k.r * 1.2 || y < -k.r * 1.2 || x > W + k.r * 1.2 || y > H + k.r * 1.2) continue;
+      const grad = g.createRadialGradient(x - k.r * 0.4, y - k.r * 0.45, k.r * 0.1, x, y, k.r * 1.1), col = (a, b, d) => `rgb(${a + tone}, ${b + tone}, ${d + tone})`;
+      grad.addColorStop(0, col(98, 108, 122)); grad.addColorStop(0.5, col(66, 74, 86)); grad.addColorStop(1, col(36, 42, 51));
+      g.fillStyle = grad;
+      g.beginPath();
+      for (let j = 0; j <= n; j++) {
+        const p = pts[j % n], q = pts[(j + 1) % n], mx = x + (p[0] + q[0]) / 2, my = y + (p[1] + q[1]) / 2;
+        if (j) g.quadraticCurveTo(x + p[0], y + p[1], mx, my); else g.moveTo(mx, my);
+      }
+      g.fill();
+      for (const [a, d, r, dark] of specks) { g.fillStyle = dark ? 'rgba(12, 15, 20, 0.35)' : 'rgba(190, 202, 216, 0.14)'; g.beginPath(); g.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, r, 0, Math.PI * 2); g.fill(); }
+    }
+  });
 }
 // A grid of 8px cells marking which points lie inside any of the circles.
 function paintGrid(circles) {
@@ -2251,14 +2344,27 @@ function drawVents(g, t) {
   for (const v of vents) {
     const pulse = 0.75 + 0.25 * Math.sin(t * 2 + v.phase);
     // the wide, faint glow is the warm water that keeps the cold off (redder in summer heat)
-    g.globalAlpha = 0.2 + 0.15 * env.cold + 0.1 * env.heat;
+    g.globalAlpha = 0.34 + 0.2 * env.cold + 0.12 * env.heat;
     g.drawImage(img, v.x - R, v.y - R);
-    g.globalAlpha = 0.45 * pulse;
+    g.globalAlpha = 0.7 * pulse;
     g.drawImage(img, v.x - 40, v.y - 40, 80, 80);
     g.globalAlpha = 1;
     g.strokeStyle = `rgba(255, 200, 140, ${0.8 * pulse})`; g.lineWidth = 1.2; g.lineCap = 'round';
     g.beginPath();
     for (const c of v.cracks) c.forEach(([px, py], i) => i ? g.lineTo(v.x + px, v.y + py) : g.moveTo(v.x + px, v.y + py));
+    g.stroke();
+  }
+  // bubbles drift out from the cracks, growing and fading: fresh ones in one stroke, fading ones in another
+  g.lineWidth = 0.8;
+  for (const old of [false, true]) {
+    g.strokeStyle = old ? 'rgba(255, 226, 196, 0.18)' : 'rgba(255, 226, 196, 0.42)';
+    g.beginPath();
+    for (const v of vents) for (let k = 0; k < 7; k++) {
+      const age = (t * 0.22 + k / 7 + v.phase) % 1;
+      if (age > 0.5 !== old) continue;
+      const a = k * 2.4 + v.phase * 3 + age, d = 5 + age * 38, x = v.x + Math.cos(a) * d, y = v.y + Math.sin(a) * d, r = 0.8 + age * 2;
+      g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2);
+    }
     g.stroke();
   }
 }
@@ -2523,16 +2629,23 @@ function startDish(mode, n, coverAmount = coverLevel, rockAmount = rockLevel, ve
   }
 }
 
+// a body's lines are kept in dish coordinates, so they have to be carried along when it is moved
+function moveBody(k, dx, dy) { for (const w of k.ws) { w.x1 += dx; w.x2 += dx; w.y1 += dy; w.y2 += dy; } }
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const nw = window.innerWidth, nh = window.innerHeight;
+  let nw = window.innerWidth, nh = window.innerHeight;
+  // A hidden or minimised frame can report no size at all. Squeezing the dish into that would pile everything
+  // up at one point for good, so wait for a real size (or start with a stand-in one).
+  if (nw < 50 || nh < 50) { if (W && H) return; nw = 1000; nh = 700; }
   // Everything with a place in the dish stretches with the window. (Creatures and food used to wrap round
   // instead, so after a resize they were no longer where the rocks, weeds and vents had moved to.)
   if (W && H && (nw !== W || nh !== H)) {
     const sx = nw / W, sy = nh / H, seen = new Set();
     const move = o => { if (!o || typeof o !== 'object' || seen.has(o)) return; seen.add(o); if (typeof o.x === 'number' && typeof o.y === 'number') { o.x *= sx; o.y *= sy; } };
     for (const list of [rocks, cover, vents, creatures, corpses, food, eggs, hazards, globs]) for (const o of list) { move(o); for (const k of ['home', 'nest', 'lastFood', 'migrate']) move(o[k]); }
+    for (const k of corpses) moveBody(k, k.x - k.x / sx, k.y - k.y / sy);
     for (const r of [...rocks, ...cover]) r.r *= Math.sqrt(sx * sy);
+    VENT_R = clamp(Math.min(nw, nh) * 0.14, 60, 120);
   }
   canvas.width = nw * dpr; canvas.height = nh * dpr;
   W = nw; H = nh;
@@ -2541,6 +2654,8 @@ function resize() {
   if (cam.z === 1) { cam.x = W / 2; cam.y = H / 2; }
   clampCam();
   for (const c of creatures) c.computeWorld();
+  // the water just stretches while the window is being dragged, and is painted afresh once it settles
+  clearTimeout(waterT); waterT = setTimeout(() => { waterImg = null; }, 250);
   if (rockGrid) buildRocks();
   if (coverGrid) buildCover();
 }
@@ -3749,24 +3864,53 @@ function drawZones() {
   }
 }
 
+// Trails live on a layer of their own that holds only the creatures and fades a little each frame. The fade goes by the
+// clock, so trails are the same length on a fast screen as a slow one, and the layer moves with the camera, so following doesn't smear.
+let trailCv = null, trailG = null, trailAt = null;
+function trailLayer() {
+  if (!trailCv) { trailCv = document.createElement('canvas'); trailG = trailCv.getContext('2d'); }
+  if (trailCv.width !== canvas.width || trailCv.height !== canvas.height) { trailCv.width = canvas.width; trailCv.height = canvas.height; trailAt = null; }
+  const g = trailG, k = dpr * cam.z, now = performance.now();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  let dx = 0, dy = 0;
+  if (trailAt) { dx = Math.round((trailAt.x - cam.x) * k); dy = Math.round((trailAt.y - cam.y) * k); }
+  if (!trailAt || trailAt.z !== cam.z || Math.abs(dx) > trailCv.width / 2 || Math.abs(dy) > trailCv.height / 2) {
+    g.clearRect(0, 0, trailCv.width, trailCv.height);
+    trailAt = { x: cam.x, y: cam.y, z: cam.z };
+  } else {
+    if (dx || dy) { g.globalCompositeOperation = 'copy'; g.drawImage(trailCv, dx, dy); trailAt.x -= dx / k; trailAt.y -= dy / k; }
+    g.globalCompositeOperation = 'destination-out';
+    g.fillStyle = `rgba(0, 0, 0, ${1 - Math.pow(0.72, clamp((now - trailAt.t) * 0.06, 0, 2))})`;
+    g.fillRect(0, 0, trailCv.width, trailCv.height);
+    g.globalCompositeOperation = 'source-over';
+  }
+  trailAt.t = now;
+  g.setTransform(k, 0, 0, k, dpr * (W / 2 - cam.x * cam.z), dpr * (H / 2 - cam.y * cam.z));
+  return g;
+}
+
 function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const calm = viewMode === 'calm';
   // trails would smear the faded creatures back into view, so calm view and the spotlight go without them
-  ctx.fillStyle = trails && !calm && !spot ? 'rgba(4,7,12,0.28)' : '#04070c';
-  ctx.fillRect(0, 0, W, H);
+  const trailing = trails && !calm && !spot;
+  if (!trailing) trailAt = null;
   if (cam.follow) {
     if (cam.follow.dead) followerDied(cam.follow);
     if (cam.follow) { cam.x = cam.follow.x; cam.y = cam.follow.y; clampCam(); }
   }
   ctx.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * (W / 2 - cam.x * cam.z), dpr * (H / 2 - cam.y * cam.z));
+  if (!waterImg) waterImg = paintWater();
+  ctx.drawImage(waterImg, 0, 0, W, H);
+  // zoomed in, skip whatever is outside the view
+  const hw = W / (2 * cam.z), hh = H / (2 * cam.z), seen = (x, y, r) => Math.abs(x - cam.x) < hw + r && Math.abs(y - cam.y) < hh + r;
 
   drawVents(ctx, performance.now() / 1000);
   ctx.fillStyle = FOOD_COLOR;
   ctx.globalAlpha = calm || spot ? 0.3 : 0.75;
   // all the food bits in one path (a separate fill each is slow with hundreds of them)
   ctx.beginPath();
-  for (const f of food) { const r = f.e > FOOD_ENERGY ? 2 : 1.4; ctx.moveTo(f.x + r, f.y); ctx.arc(f.x, f.y, r, 0, Math.PI * 2); }
+  for (const f of food) { const r = f.e > FOOD_ENERGY ? 2 : 1.4; if (!seen(f.x, f.y, r)) continue; ctx.moveTo(f.x + r, f.y); ctx.arc(f.x, f.y, r, 0, Math.PI * 2); }
   ctx.fill();
   ctx.globalAlpha = 1;
   for (const z of hazards) {
@@ -3783,20 +3927,25 @@ function draw() {
     ctx.globalAlpha = clamp(k.life / k.max, 0, 1) * (k.owner ? 0.9 : 0.6) * (calm || spot ? 0.4 : 1); // a stashed kill shows brighter
     ctx.beginPath();
     for (const [ox, oy] of wrapOffsets(k.x, k.y, k.radius + 4))
-      for (const w of k.ws) { ctx.moveTo(w.x1 + ox, w.y1 + oy); ctx.lineTo(w.x2 + ox, w.y2 + oy); }
+      if (seen(k.x + ox, k.y + oy, k.radius + 4)) for (const w of k.ws) { ctx.moveTo(w.x1 + ox, w.y1 + oy); ctx.lineTo(w.x2 + ox, w.y2 + oy); }
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
 
-  for (const c of creatures)
-    for (const [ox, oy] of wrapOffsets(c.x, c.y, c.radius + 6)) c.draw(ox, oy);
+  // glows go straight onto the dish: on the trail layer they would build up around anything that keeps still
+  const eachShown = fn => { for (const c of creatures) for (const [ox, oy] of wrapOffsets(c.x, c.y, c.radius + 6)) if (seen(c.x + ox, c.y + oy, c.radius + 14)) fn(c, ox, oy); };
+  if (cam.z > 1.5) eachShown((c, ox, oy) => c.drawGlow(ctx, ox, oy));
+  const layer = trailing ? trailLayer() : ctx;
+  eachShown((c, ox, oy) => c.draw(layer, ox, oy));
+  if (trailing) {
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(trailCv, 0, 0); ctx.restore();
+  }
   // night darkens the water and winter cools it; the vents' glow shows through
   if (env.night > 0 || env.cold > 0.05) {
     ctx.fillStyle = `rgba(${Math.round(4 + 40 * env.cold)}, ${Math.round(8 + 50 * env.cold)}, ${Math.round(30 + 60 * env.cold)}, ${0.32 * env.night + 0.08 * env.cold})`;
     ctx.fillRect(0, 0, W, H);
   }
-  if (coverImg && cover.length) ctx.drawImage(coverImg, 0, 0, W, H);
-  if (rockImg && rocks.length) ctx.drawImage(rockImg, 0, 0, W, H);
+  if (cover.length || rocks.length) ctx.drawImage(sceneryImage(), 0, 0, W, H);
 
   // predators on the chase: a faint line to their target
   ctx.lineWidth = 1;
@@ -5677,11 +5826,16 @@ function restoreFull(d) {
   // a different window size: stretch everything that has a place in the dish
   const sx = W / d.W, sy = H / d.H;
   if (Math.abs(sx - 1) > 0.001 || Math.abs(sy - 1) > 0.001) {
-    const seen = new Set();
+    const seen = new Set(), was = corpses.map(k => [k.x, k.y]);
     const move = o => { if (!o || typeof o !== 'object' || seen.has(o)) return; seen.add(o); if (typeof o.x === 'number' && typeof o.y === 'number') { o.x = ((o.x * sx) + W) % W; o.y = ((o.y * sy) + H) % H; } };
     for (const list of [creatures, corpses, food, eggs, hazards, vents, rocks, cover, globs]) for (const o of list) { move(o); for (const k of ['home', 'nest', 'cache', 'goal', 'child']) move(o[k]); }
+    corpses.forEach((k, i) => moveBody(k, k.x - was[i][0], k.y - was[i][1]));
     for (const r of [...rocks, ...cover]) r.r *= Math.sqrt(sx * sy);
+    VENT_R = clamp(Math.min(W, H) * 0.14, 60, 120);
   }
+  // parts of the dish nothing has lived in yet are gaps in these lists, and a save turns gaps into nulls, which
+  // would count as "emptied out". Only a part that has been lived in has a number of tries.
+  deadSince.forEach((_, k) => { if (deadTries[k] == null) delete deadSince[k]; });
   buildRocks(); buildCover();
   for (const c of creatures) c.computeWorld();
   dishId = typeof st.dishId === 'string' ? st.dishId : Math.random().toString(36).slice(2, 10);

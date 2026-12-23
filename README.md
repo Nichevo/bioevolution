@@ -30,7 +30,7 @@ A modern take on the 1990s *Primordial Life* screensaver. It's an artificial-lif
 
 | Balance controls | Close-up |
 |---|---|
-| ![The sliders, with the Balance section open](docs/balance.png) | ![Close-up of creatures with eyes, fat stores and brood sacs](docs/closeup.png) |
+| ![The sliders, with the Balance section open](docs/balance.png) | ![Close-up of a few creatures: line colours are what each part does, and the shapes on the ends are organs](docs/closeup.png) |
 
 | On a phone |
 |---|

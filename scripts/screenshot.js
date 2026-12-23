@@ -23,10 +23,13 @@ const page_url = 'file://' + path.join(root, 'index.html');
   // let a few generations evolve at 8x before taking pictures
   for (let i = 0; i < 3; i++) await page.click('#bSpeed');
   await page.waitForTimeout(20000);
+  // the dish is dim at night, so carry on until it is day
+  await page.waitForFunction(() => document.getElementById('sDay').textContent.trim() === 'day', null, { timeout: 60000 });
   for (let i = 0; i < 3; i++) await page.click('#bSpeed'); // past 8× the speed button goes to ¼× and ½×, then back to 1×
   await page.waitForTimeout(1500);
 
-  // Find creatures by their bright, saturated colours (food bits are pale and rocks are grey, so neither counts).
+  // Find creatures by their bright, saturated colours (food bits are pale and rocks are grey, so neither counts),
+  // much brighter than what is 14px away on most sides (a vent's glow is bright and saturated too, but smooth).
   // Returns the creature pixel nearest the middle, and the middle of the busiest 200px patch.
   const findLife = () => page.evaluate(() => {
     const canvas = document.getElementById('world');
@@ -40,6 +43,8 @@ const page_url = 'file://' + path.join(root, 'index.html');
       const i = ((y * sx | 0) * canvas.width + (x * sx | 0)) * 4;
       const r = d[i], g = d[i + 1], b = d[i + 2];
       if (r + g + b < 300 || Math.max(r, g, b) - Math.min(r, g, b) < 90) continue;
+      const darker = (dx, dy) => { const j = (((y + dy) * sx | 0) * canvas.width + ((x + dx) * sx | 0)) * 4; return d[j] + d[j + 1] + d[j + 2] < r + g + b - 150; };
+      if (darker(-14, 0) + darker(14, 0) + darker(0, -14) + darker(0, 14) < 3) continue;
       const dist = Math.hypot(x - width / 2, y - height / 2);
       if (dist < bd) { bd = dist; best = { x, y }; }
       const k = Math.floor(x / 50) + ',' + Math.floor(y / 50);
